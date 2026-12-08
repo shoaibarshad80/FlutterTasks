@@ -35,6 +35,24 @@ dependencies:
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
 
+  # --- Supabase backend (auth + cloud copy of the data) ---
+  supabase_flutter: ^2.9.1
+
+  # --- Offline-first local storage (SQLite) ---
+  sqflite: ^2.4.1
+  sqflite_common_ffi: ^2.3.4 # SQLite FFI factory for Windows/Linux desktop
+  path_provider: ^2.1.5
+  path: ^1.9.0
+
+  # --- Connectivity-aware sync ---
+  connectivity_plus: ^6.1.4
+
+  # --- State management and helpers ---
+  provider: ^6.1.2
+  uuid: ^4.5.1
+  intl: ^0.20.0
+  sqflite_common_ffi_web: ^1.3.2
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

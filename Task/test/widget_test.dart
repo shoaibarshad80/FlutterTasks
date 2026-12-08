@@ -1,30 +1,170 @@
-// This is a basic Flutter widget test.
+// Tests for the offline-first WhatsApp demo.
 //
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
+// They run against an in-memory SQLite database (sqflite_common_ffi) with
+// Supabase disabled, proving the app is fully functional offline and that
+// no mock data is baked in.
+//
+// Note: plain `test()` blocks exercise the database + app-state layer; the
+// widget tests use tester.runAsync() for the real-async SQLite isolate work
+// (inside the FakeAsync zone of testWidgets it would deadlock).
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'package:task/data/local_database.dart';
 import 'package:task/main.dart';
+import 'package:task/services/sync_service.dart';
+import 'package:task/state/app_state.dart';
+import 'package:task/ui/sign_in_page.dart';
+
+void _noop() {}
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  setUpAll(() {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+  });
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+  Future<(LocalDatabase, SyncService, AppState)> makeState() async {
+    final db = LocalDatabase.test();
+    await db.init(inMemory: true);
+    final sync = SyncService(db, null); // Supabase not configured
+    final state = AppState(db, sync);
+    await state.loadAll();
+    return (db, sync, state);
+  }
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
+  test('app starts with empty lists — no mock data', () async {
+    final (_, _, state) = await makeState();
+    expect(state.contacts, isEmpty);
+    expect(state.calls, isEmpty);
+    expect(state.statuses, isEmpty);
+    expect(state.messagesByContact, isEmpty);
+    expect(state.chatList, isEmpty);
+    expect(await state.pendingCount(), 0);
+  });
+
+  test('contact + message + call + status persist locally as pending',
+      () async {
+    final (_, _, state) = await makeState();
+
+    await state.addContact('Ali', Colors.indigo);
+    expect(state.contacts, hasLength(1));
+    expect(state.contacts.first.name, 'Ali');
+
+    await state.sendMessage(state.contacts.first.id, 'Hello brother!');
+    expect(state.messagesFor(state.contacts.first.id), hasLength(1));
+    expect(state.messagesFor(state.contacts.first.id).first.body,
+        'Hello brother!');
+    expect(state.chatList.first.lastMessage!.body, 'Hello brother!');
+
+    await state.logCall(state.contacts.first.id, missed: true);
+    await state.addStatus('Viva preparation done', Colors.teal);
+    expect(state.calls, hasLength(1));
+    expect(state.calls.first.isMissed, isTrue);
+    expect(state.statuses, hasLength(1));
+    expect(state.statuses.first.body, 'Viva preparation done');
+
+    // Supabase is not wired here — all four rows must be waiting to sync.
+    expect(await state.pendingCount(), 4);
+  });
+
+  test('deleting a contact tombstones it instead of hard-deleting', () async {
+    final (_, _, state) = await makeState();
+
+    await state.addContact('Hamza', Colors.teal);
+    final id = state.contacts.first.id;
+    await state.sendMessage(id, 'See you at the university');
+    expect(state.contacts, hasLength(1));
+
+    await state.deleteContact(id);
+    expect(state.contacts, isEmpty);
+    expect(state.chatList, isEmpty);
+
+    // Rows remain locally as tombstones (sync_status = pendingDelete) so the
+    // deletion can be propagated to Supabase on the next sync.
+    expect(state.contactIndex[id]!.deletedAt, isNotNull);
+    expect(state.messagesFor(id), isEmpty);
+    expect(await state.pendingCount(), 2);
+  });
+
+  test('sign out wipes all local data', () async {
+    final (db, _, state) = await makeState();
+
+    await state.addContact('Ali', Colors.indigo);
+    await state.sendMessage(state.contacts.first.id, 'Hello!');
+    expect(await db.pendingCount(), 2);
+
+    // What the sign-out flow does (TaskAppRoot._signOut / auth listener):
+    await db.clearAll();
+    await state.loadAll();
+
+    expect(state.contacts, isEmpty);
+    expect(state.chatList, isEmpty);
+    expect(state.contactIndex, isEmpty);
+    expect(await state.pendingCount(), 0);
+  });
+
+  testWidgets('chats tab renders the empty state', (WidgetTester tester) async {
+    // The SQLite FFI database talks to a real isolate — real async work
+    // must run outside the FakeAsync zone via tester.runAsync().
+    final (_, sync, state) = (await tester.runAsync(() async {
+      final db = LocalDatabase.test();
+      await db.init(inMemory: true);
+      final sync = SyncService(db, null); // Supabase not configured
+      final state = AppState(db, sync);
+      await state.loadAll();
+      return (db, sync, state);
+    }))!;
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<SyncService>.value(value: sync),
+        ChangeNotifierProvider<AppState>.value(value: state),
+      ],
+      child: const WhatsAppDemo(),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('WhatsApp'), findsWidgets);
+    expect(find.text('No chats yet'), findsOneWidget);
+  });
+
+  testWidgets('sign-in page is the launch screen (offline mode)',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(const MaterialApp(
+      home: SignInPage(
+        offlineMode: true,
+        onContinueOffline: _noop,
+      ),
+    ));
     await tester.pump();
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    // The launch screen is the sign-in page.
+    expect(find.text('Sign in to sync your chats'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Sign in'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, 'Create account'),
+        findsOneWidget);
+    // Two inputs: email + password.
+    expect(find.byType(TextField), findsNWidgets(2));
+    // Not-configured banner + offline escape hatch are visible.
+    expect(find.textContaining('Supabase not configured'), findsOneWidget);
+    expect(find.text('Continue offline (test mode)'), findsOneWidget);
+    // Sign-in buttons are disabled until keys are configured.
+    final signInButton =
+        tester.widget<FilledButton>(find.byType(FilledButton));
+    expect(signInButton.onPressed, isNull);
+  });
+
+  testWidgets('sign-in page in configured mode has no offline escape',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(const MaterialApp(home: SignInPage(offlineMode: false)));
+    await tester.pump();
+
+    expect(find.text('Sign in to sync your chats'), findsOneWidget);
+    expect(find.textContaining('Supabase not configured'), findsNothing);
+    expect(find.text('Continue offline (test mode)'), findsNothing);
   });
 }
