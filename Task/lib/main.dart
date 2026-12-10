@@ -13,6 +13,7 @@ import 'ui/home_screen.dart';
 import 'ui/sign_in_page.dart';
 import 'ui/simple_page.dart';
 import 'ui/theme.dart';
+import 'ui/tutorial_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -56,6 +57,7 @@ class _TaskAppRootState extends State<TaskAppRoot> {
   final ValueNotifier<bool> guestMode = ValueNotifier(false);
   StreamSubscription<AuthState>? _authSub;
   bool _signedIn = false;
+  bool _tutorialSeen = false;
 
   @override
   void initState() {
@@ -86,7 +88,41 @@ class _TaskAppRootState extends State<TaskAppRoot> {
     state.userDisplayName = AppConfig.currentDisplayName;
     await state.loadAll();
     sync.start();
-    if (mounted) setState(() => _signedIn = true);
+    final seen = await _tutorialSeenFlag();
+    if (mounted) {
+      setState(() {
+        _signedIn = true;
+        _tutorialSeen = seen;
+      });
+    }
+  }
+
+  /// True when the onboarding tutorial was already completed for this
+  /// account. Primary flag: Supabase user metadata (follows the user across
+  /// devices); fallback: the local meta table. Guests never see it.
+  Future<bool> _tutorialSeenFlag() async {
+    if (!widget.configured) return true;
+    final meta = Supabase.instance.client.auth.currentUser?.userMetadata;
+    if (meta != null && meta['tutorial_seen'] == true) return true;
+    final local = await widget.db.metaGet('tutorial_seen');
+    return local == '1';
+  }
+
+  /// Marks the tutorial as done — in the user metadata (cloud, so it also
+  /// applies on other devices) and locally as a fallback — then switches to
+  /// the dashboard immediately.
+  Future<void> _markTutorialSeen() async {
+    await widget.db.metaSet('tutorial_seen', '1');
+    try {
+      if (widget.configured) {
+        await Supabase.instance.client.auth
+            .updateUser(UserAttributes(data: {'tutorial_seen': true}));
+      }
+    } catch (_) {
+      // Offline or transient failure: the local flag above already hides
+      // the tutorial on this device; the cloud flag catches up next time.
+    }
+    if (mounted) setState(() => _tutorialSeen = true);
   }
 
   /// Sign out from the drawer/settings: stops sync, wipes the local database
@@ -126,7 +162,14 @@ class _TaskAppRootState extends State<TaskAppRoot> {
         child: widget.configured
             // Supabase configured: sign-in gate on the live auth state.
             ? _signedIn
-                ? WhatsAppApp(onSignOut: _signOut)
+                ? _tutorialSeen
+                    // Returning user: straight to the dashboard.
+                    ? WhatsAppApp(onSignOut: _signOut)
+                    // Freshly registered / first sign-in: show the tutorial.
+                    : TutorialPage(
+                        onDone: _markTutorialSeen,
+                        userName: AppConfig.currentDisplayName,
+                      )
                 : const SignInPage(offlineMode: false)
             // Not configured: sign-in page with an offline escape hatch.
             : ValueListenableBuilder<bool>(

@@ -18,6 +18,7 @@ import 'package:task/main.dart';
 import 'package:task/services/sync_service.dart';
 import 'package:task/state/app_state.dart';
 import 'package:task/ui/sign_in_page.dart';
+import 'package:task/ui/tutorial_page.dart';
 
 void _noop() {}
 
@@ -172,5 +173,52 @@ void main() {
     expect(find.text('Continue offline (test mode)'), findsNothing);
     // OAuth option is available once Supabase is configured.
     expect(find.text('Continue with Google'), findsOneWidget);
+  });
+
+  testWidgets('tutorial walks through slides once, then finishes',
+      (WidgetTester tester) async {
+    var done = false;
+    await tester.pumpWidget(MaterialApp(
+      home: TutorialPage(onDone: () => done = true, userName: 'Shoaib'),
+    ));
+    await tester.pump();
+
+    // Slide 1 greets the new user.
+    expect(find.text('Welcome, Shoaib!'), findsOneWidget);
+    expect(find.text('Skip'), findsOneWidget);
+    expect(done, isFalse);
+
+    // Next -> slide 2 (Chats).
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+    expect(find.text('Chats'), findsOneWidget);
+
+    // Next -> slide 3 (Calls & Statuses).
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+    expect(find.text('Calls & Statuses'), findsOneWidget);
+
+    // Next -> slide 4 (Cloud Sync) — the button is now "Get Started".
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cloud Sync'), findsOneWidget);
+    expect(find.text('Get Started'), findsOneWidget);
+
+    // Finishing hands over to the dashboard (onDone).
+    await tester.tap(find.text('Get Started'));
+    await tester.pump();
+    expect(done, isTrue);
+  });
+
+  testWidgets('tutorial can be skipped from the first slide',
+      (WidgetTester tester) async {
+    var done = false;
+    await tester.pumpWidget(MaterialApp(
+      home: TutorialPage(onDone: () => done = true),
+    ));
+    await tester.pump();
+    await tester.tap(find.text('Skip'));
+    await tester.pump();
+    expect(done, isTrue);
   });
 }
