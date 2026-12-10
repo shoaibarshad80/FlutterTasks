@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -87,6 +88,35 @@ class _SignInPageState extends State<SignInPage> {
       setState(() => _error = 'Sign-in failed: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Continues with Google: opens the Google consent screen (browser tab on
+  /// mobile, redirect on web) and returns through the auth deep link.
+  /// Requires the Google provider to be enabled on the Supabase project
+  /// (Dashboard -> Authentication -> Sign In / Providers -> Google).
+  Future<void> _continueWithGoogle() async {
+    if (widget.offlineMode) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _info = null;
+    });
+    try {
+      await Supabase.instance.client.auth.signInWithOAuth(
+        OAuthProvider.google,
+        redirectTo:
+            kIsWeb ? null : 'io.supabase.fluttertasks://login-callback',
+      );
+      // On web the browser now navigates away; on mobile the session comes
+      // back through the deep link and the auth gate switches screens.
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = 'Google sign-in failed: $e';
+        });
+      }
     }
   }
 
@@ -234,6 +264,24 @@ class _SignInPageState extends State<SignInPage> {
                             ? null
                             : () => _submit(createAccount: true),
                         child: const Text('Create account',
+                            style: TextStyle(fontSize: 16)),
+                      ),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.black87,
+                          side: BorderSide(color: Colors.grey.shade300),
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                        ),
+                        onPressed: (_busy || widget.offlineMode)
+                            ? null
+                            : _continueWithGoogle,
+                        icon: const Text('G',
+                            style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF4285F4))),
+                        label: const Text('Continue with Google',
                             style: TextStyle(fontSize: 16)),
                       ),
                       if (widget.offlineMode &&

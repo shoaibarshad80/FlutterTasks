@@ -1,19 +1,22 @@
 /// Central configuration for the app.
 ///
-/// Fill in the two values below from your Supabase project
-/// (Dashboard -> Project Settings -> API) to enable sign-in and cloud sync:
-///   - `Project URL`        -> [supabaseUrl]
-///   - `anon public` key    -> [supabaseAnonKey]
+/// The two values below are the public Supabase credentials of the project
+/// (Dashboard -> Project Settings -> API). The publishable key
+/// (`sb_publishable_...`, formerly "anon public") is safe to embed in a
+/// client app by design — it grants no direct access to data: every table
+/// is protected by per-user row level security (see supabase/schema.sql),
+/// so each signed-in user can only ever reach their own rows.
 ///
-/// Until they are filled in, the app opens on the sign-in page with a
-/// "Continue offline" escape hatch so you can still test it without keys.
+/// With the keys in place the app opens on the sign-in page offering
+/// email/password and "Continue with Google".
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class AppConfig {
   AppConfig._();
 
-  static const String supabaseUrl = 'YOUR_SUPABASE_URL';
-  static const String supabaseAnonKey = 'YOUR_SUPABASE_ANON_KEY';
+  static const String supabaseUrl = 'https://uskiinirktgnwpjwsxnd.supabase.co';
+  static const String supabaseAnonKey =
+      'sb_publishable_hs0qYX-trTtK6YUp1ENt9Q_ZrA-4cG6';
 
   /// True when both values have been replaced with real credentials.
   static bool get supabaseConfigured =>

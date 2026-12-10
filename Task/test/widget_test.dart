@@ -156,6 +156,10 @@ void main() {
     final signInButton =
         tester.widget<FilledButton>(find.byType(FilledButton));
     expect(signInButton.onPressed, isNull);
+    // The Google option is rendered but disabled in offline mode too.
+    final googleButton = tester.widget<OutlinedButton>(
+        find.widgetWithText(OutlinedButton, 'Continue with Google'));
+    expect(googleButton.onPressed, isNull);
   });
 
   testWidgets('sign-in page in configured mode has no offline escape',
@@ -166,5 +170,7 @@ void main() {
     expect(find.text('Sign in to sync your chats'), findsOneWidget);
     expect(find.textContaining('Supabase not configured'), findsNothing);
     expect(find.text('Continue offline (test mode)'), findsNothing);
+    // OAuth option is available once Supabase is configured.
+    expect(find.text('Continue with Google'), findsOneWidget);
   });
 }
